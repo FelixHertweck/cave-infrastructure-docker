@@ -13,6 +13,7 @@ snap sources) and what is not:
 | libvirt from Ubuntu 22.04 packages | `ovmf` in jammy ships **both** 2M and 4M files | unverified which one QEMU picks |
 | MicroStack | own firmware inside the snap (2M) | black screen observed, fix needed |
 | `openstack-hypervisor` (Sunbeam) | bundles jammy's `ovmf` (2M **and** 4M files) and redirects `/usr/share/OVMF` into the snap (source: archived 2023 snapshot of its `snapcraft.yaml`; current packaging not verifiable) | **unverified**: boot a Windows VM first |
+| **[Kolla]** `nova_libvirt` container | `ovmf` package inside the image: Debian trixie (`kolla_base_distro: debian`) or Ubuntu noble, both ship **only 4M** files | fix not needed |
 
 So "the hypervisor bundles firmware" is not the same as "the 2M firmware is used": which
 variant libvirt picks depends on QEMU's firmware descriptors. The reliable check is a test.
@@ -53,7 +54,7 @@ number). A snap refresh replaces the firmware again: `systemctl restart cave-ovm
 ## Adding a provider for another layout
 
 A provider only has to find the directories and call the engine, see `ovmf-snap.sh`
-(about 40 lines). For example a container-based hypervisor (Kolla) would resolve the
+(about 40 lines). For example a container-based hypervisor would resolve the
 directory of the libvirt container's firmware and call
 `ovmf-apply.sh --before <unit> <dir>`; note that firmware inside a container image
 is typically better replaced by mounting the host files into the container.

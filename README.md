@@ -18,14 +18,16 @@ There are two kinds of scripts. Keep them apart:
 | Runs | Scripts | How |
 |---|---|---|
 | **In the container** | `init-flavors.sh`, `upload-windows-image.sh`, `pre-build-images.sh`, `build-images.sh`, `deploy-wrapper.sh`, `exterminate-wrapper.sh` | `docker compose run --rm cave /cave/<script>`, or pick them from the menu that opens by default (`docker compose run --rm cave`) |
-| **On the OpenStack host** (as root, from a checkout of this repo) | `scripts/host-init.sh`, `scripts/ovmf/*`, `scripts/fix_ovn_metadata.sh` | `sudo ./scripts/<script>` |
+| **On the OpenStack host** (as root, from a checkout of this repo) | `scripts/host-init.sh`, `scripts/ovmf/*`, `scripts/fix_ovn_metadata.sh` (**[MicroStack]** only), `docs/kolla/network.sh` (**[Kolla]** only) | `sudo ./scripts/<script>`, `sudo sh docs/kolla/network.sh install` |
 
-The host scripts change the OpenStack host itself (NAT, users, firmware, snap patches), so they are neither in the menu nor in the container image. They are only needed for a self-hosted OpenStack, never for a managed one. Everything else talks to OpenStack over its API from the container.
+The host scripts change the OpenStack host itself (NAT, users, firmware, snap patches, bridges), so they are neither in the menu nor in the container image. They are only needed for a self-hosted OpenStack, never for a managed one. Everything else talks to OpenStack over its API from the container.
 
 ## Setup
 
 ### 1. OpenStack
-You will need a running OpenStack environment. If you need to set one up, MicroStack (Canonical OpenStack) is a good starting point: [Canonical OpenStack Documentation](https://canonical-openstack.readthedocs-hosted.com/en/latest/)
+You will need a running OpenStack environment, managed or self-hosted. Recommended for self-hosting: Kolla-Ansible all-in-one, see [docs/kolla/README.md](docs/kolla/README.md). MicroStack is no longer recommended (unmaintained beta snap, needs custom patches).
+
+Text marked **[Kolla]**, **[MicroStack]** or **[DevStack]** applies only to that backend.
 
 ### 2. Configuration
 Clone this repository and create the configuration files:
@@ -73,20 +75,25 @@ docker compose run --rm cave /cave/init-flavors.sh
 ```
 (Or choose "Create VM Flavors" in the menu.)
 
-**Self-hosted OpenStack (MicroStack, Sunbeam, DevStack, ...), on the OpenStack host, not in the container**: additionally run the host-level setup from a checkout of this repo (requires root). Run `./scripts/host-init.sh` without arguments for the full description. Verified on MicroStack only; check for each step whether your backend needs it:
+**Self-hosted OpenStack, on the OpenStack host, not in the container**: additionally run the host-level setup from a checkout of this repo (requires root). Run `./scripts/host-init.sh` without arguments for the full description. Which steps you need depends on the backend:
 ```bash
 sudo ./scripts/host-init.sh network       # NAT/forwarding, if the host routes the external network
 sudo ./scripts/host-init.sh deploy-user   # `vpnsetup` user, only needed for --access host (see step 9)
 sudo ./scripts/host-init.sh all           # both
 ```
+- **[Kolla]** `network` is skipped automatically (see [docs/kolla/README.md](docs/kolla/README.md)).
+- **[MicroStack]** `network` and `deploy-user`.
+- **Others**: check for each step whether your backend needs it.
 
 `host-init.sh` uses plain `iptables` by default. Set `OS_IPTABLES` (for example `iptables-legacy`) to override.
 
-**Windows VMs and UEFI firmware, on the OpenStack host (only if a hypervisor brings its own firmware)**: if Windows VMs boot with a black screen because the hypervisor ships 2M OVMF firmware (seen with MicroStack), replace it with the host's 4M firmware. This is a separate, generic tool in [scripts/ovmf/](scripts/ovmf/README.md):
+**Windows VMs and UEFI firmware, on the OpenStack host (only if a hypervisor brings its own firmware)**: if Windows VMs boot with a black screen because the hypervisor ships 2M OVMF firmware, replace it with the host's 4M firmware. This is a separate, generic tool in [scripts/ovmf/](scripts/ovmf/README.md):
 ```bash
 sudo ./scripts/ovmf/ovmf-snap.sh microstack      # snap-based hypervisors
 sudo ./scripts/ovmf/ovmf-apply.sh DIR            # any other layout, by hand
 ```
+- **[MicroStack]** The fix is needed.
+- **[Kolla]** Not needed: `nova_libvirt` ships only 4M firmware, see [docs/kolla/README.md](docs/kolla/README.md#windows-vms-ovmf).
 
 A managed OpenStack needs none of the host-level steps. See `.env.sample` for the `OS_*` variables.
 
@@ -185,7 +192,7 @@ The access mode must match the deployment: with `CAVE_ACCESS_MODE=direct` (or `-
 
 ## Troubleshooting
 
-### ❌ OVN Metadata Agent failing on newer kernels (MicroStack)
+### ❌ **[MicroStack]** OVN Metadata Agent failing on newer kernels
 
 **Problem**: On newer kernels, the MicroStack OVN metadata agent may fail to start, causing VM networking issues (VMs cannot reach the metadata service or internet).
 
