@@ -1,13 +1,15 @@
 services:
-  # DinD is needed for building the cave images
+  # Only for image builds that run docker locally (e.g. CAVE day2/fanshop): --profile dind
   dind:
     image: docker:dind
+    profiles: [dind]
     privileged: true
     environment:
       - DOCKER_TLS_CERTDIR=
     volumes:
       - dind-data:/var/lib/docker
-    network_mode: host
+    networks:
+      - cave
 
   cave:
     # Use pre-built image from GitHub Container Registry
@@ -31,15 +33,17 @@ services:
       - /dev/net/tun:/dev/net/tun
 
     depends_on:
-      - dind
+      dind:
+        condition: service_started
+        required: false
 
-    # Must be 'bridge', not 'host' — host networking causes tun0 routing
-    # conflicts that break the OpenVPN tunnel.
-    network_mode: bridge
+    # Never use host networking: it causes tun0 routing conflicts that break the OpenVPN tunnel.
+    networks:
+      - cave
 
     environment:
       # Use the Docker daemon provided by the DinD service.
-      - DOCKER_HOST=tcp://127.0.0.1:2375
+      - DOCKER_HOST=tcp://dind:2375
 
     # Mount volumes for configuration and SSH keys
     volumes:
@@ -57,6 +61,10 @@ services:
 
       # Windows image directory
       - ./windows-image-builder/output:/cave/windows-images:ro
+
+networks:
+  cave:
+    driver: bridge
 
 volumes:
   dind-data:
