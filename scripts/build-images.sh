@@ -132,7 +132,8 @@ main() {
     # --- Clone or update repository (unless in local mode) ---
     if [ $LOCAL_MODE -eq 0 ]; then
         # Generate a stable directory name based on repo URL hash
-        local repo_hash=$(echo -n "$REPO_URL" | md5sum | cut -c1-8)
+        local repo_hash
+        repo_hash=$(echo -n "$REPO_URL" | md5sum | cut -c1-8)
         CLONE_DIR="/tmp/cave-images-${repo_hash}"
         clone_or_update_repository "$REPO_URL" "$COMMIT_HASH" "$CLONE_DIR"
     else

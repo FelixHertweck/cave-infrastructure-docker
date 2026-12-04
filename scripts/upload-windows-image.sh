@@ -78,7 +78,8 @@ main() {
         echo ""
         print_info "Available images:"
         for i in "${!IMAGES[@]}"; do
-            local img_size=$(du -h "${IMAGES[$i]}" | cut -f1)
+            local img_size
+            img_size=$(du -h "${IMAGES[$i]}" | cut -f1)
             echo -e "  $((i+1))) ${YELLOW}$(basename "${IMAGES[$i]}")${NC} (${img_size})"
         done
         echo -e "  A) Upload all images"
@@ -182,7 +183,8 @@ upload_image() {
     print_info "Processing: $(basename "$IMAGE_PATH")"
     
     # Generate image name from filename
-    local FILENAME=$(basename "$IMAGE_PATH")
+    local FILENAME
+    FILENAME=$(basename "$IMAGE_PATH")
     local BASENAME="${FILENAME%.qcow2}"
     
     # Try to detect variant type and generate appropriate name
@@ -203,7 +205,8 @@ upload_image() {
     print_info "Generated image name: $IMAGE_NAME"
     
     # Display image size
-    local IMAGE_SIZE=$(du -h "$IMAGE_PATH" | cut -f1)
+    local IMAGE_SIZE
+    IMAGE_SIZE=$(du -h "$IMAGE_PATH" | cut -f1)
     print_info "Image size: $IMAGE_SIZE"
     
     # Check if image already exists

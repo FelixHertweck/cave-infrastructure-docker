@@ -84,11 +84,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Allow cave user to run OpenVPN with NET_ADMIN without root
 RUN setcap cap_net_admin+eip /usr/sbin/openvpn
 
-# Install Packer cleanly
-RUN wget -q https://releases.hashicorp.com/packer/1.10.2/packer_1.10.2_linux_amd64.zip && \
-    unzip -q packer_1.10.2_linux_amd64.zip && \
+# Install Packer for the target architecture (amd64/arm64)
+ARG TARGETARCH=amd64
+RUN wget -q https://releases.hashicorp.com/packer/1.10.2/packer_1.10.2_linux_${TARGETARCH}.zip && \
+    unzip -q packer_1.10.2_linux_${TARGETARCH}.zip && \
     mv packer /usr/local/bin/ && \
-    rm -f packer_1.10.2_linux_amd64.zip
+    rm -f packer_1.10.2_linux_${TARGETARCH}.zip && \
+    packer version
 
 # Create non-root user
 RUN useradd -m -u 1000 cave
