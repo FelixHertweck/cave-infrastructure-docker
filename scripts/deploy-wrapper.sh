@@ -483,7 +483,8 @@ main() {
 
     # Validate credentials and SSH key
     validate_credentials
-    local ssh_key_path=$(validate_ssh_key)
+    local ssh_key_path
+    ssh_key_path=$(validate_ssh_key)
     
     # Setup OpenStack TOML and Network
     setup_openstack_toml
