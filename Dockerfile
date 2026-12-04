@@ -55,7 +55,8 @@ LABEL description="Docker container for CAVE Infrastructure deployment"
 # Copy OpenTofu binary
 COPY --from=tofu /usr/local/bin/tofu /usr/local/bin/tofu
 
-# Copy docker-buildx binary
+# Copy docker CLI and buildx (daemon: dind service)
+COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker/buildx-bin /buildx /usr/libexec/docker/cli-plugins/docker-buildx
 
 # Install only essential runtime dependencies
