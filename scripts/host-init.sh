@@ -4,13 +4,14 @@
 # Flavors (API only) are handled by init-flavors.sh, the Windows UEFI firmware fix for
 # hypervisors with their own firmware by scripts/ovmf/ (see ovmf-apply.sh).
 #
-# Verified on MicroStack only. Other self-hosted backends: check for each step whether
-# it is needed at all before running it.
+# [Kolla] `network` is skipped automatically (see docs/kolla/README.md)
+# [MicroStack] network + deploy-user
+# Other backends: check for each step whether it is needed first.
 #
 # Usage: sudo ./scripts/host-init.sh <command>
 #
 #   network       NAT + forwarding so VMs on the external network reach the internet.
-#                 Needed when the host itself routes that network (MicroStack: br-ex behind
+#                 Needed when the host itself routes that network ([MicroStack]: br-ex behind
 #                 the host). Check first whether your external network is already routed.
 #   deploy-user   The `vpnsetup` user the deployment scripts use over SSH to add iptables
 #                 port-forwarding rules for the VPN. Only needed if the OpenStack floating
@@ -20,7 +21,7 @@
 # Configuration (environment, see .env.sample):
 #   OS_EXTERNAL_IF        Host interface towards the outside (default: from the default route)
 #   OS_BRIDGE_IF          Bridge of the OpenStack external network (default: br-ex)
-#   OS_NAT_SUBNET         External network CIDR to masquerade. Required, except on MicroStack
+#   OS_NAT_SUBNET         External network CIDR to masquerade. Required, except on [MicroStack]
 #                         (default there: 10.20.20.0/24). Look it up: `openstack subnet list --external`
 #   OS_IPTABLES           iptables binary: iptables (default), iptables-legacy or iptables-nft
 set -euo pipefail
@@ -71,10 +72,14 @@ persist_firewall_rules() {
 }
 
 setup_network() {
+  if [ -f /etc/kolla/globals.yml ]; then
+    echo "[Kolla] network not needed (docs/kolla/network.sh does NAT), skipped"
+    return 0
+  fi
   if [ -z "$NAT_SUBNET" ]; then
     if [ -e /snap/microstack/current ]; then
       NAT_SUBNET="10.20.20.0/24"
-      echo "MicroStack detected: using its default external network $NAT_SUBNET"
+      echo "[MicroStack] detected: using its default external network $NAT_SUBNET"
     else
       echo "Error: OS_NAT_SUBNET is not set. Set it to the CIDR of your OpenStack external network"
       echo "  (find it with: openstack subnet list --external; e.g. 172.24.4.0/24 on DevStack)."
