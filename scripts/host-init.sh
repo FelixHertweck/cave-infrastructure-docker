@@ -22,6 +22,7 @@
 #   OS_BRIDGE_IF          Bridge of the OpenStack external network (default: br-ex)
 #   OS_NAT_SUBNET         External network CIDR to masquerade. Required, except on MicroStack
 #                         (default there: 10.20.20.0/24). Look it up: `openstack subnet list --external`
+#   OS_IPTABLES           iptables binary: iptables (default), iptables-legacy or iptables-nft
 set -euo pipefail
 
 NAT_SUBNET="${OS_NAT_SUBNET:-}"
@@ -36,11 +37,20 @@ check_root() {
 }
 
 detect_iptables() {
-  if command -v iptables-legacy >/dev/null 2>&1; then
-    echo "iptables-legacy"
-  else
-    echo "iptables"
+  # Default: the system's iptables backend (what Docker and the CAVE backend use)
+  local bin="${OS_IPTABLES:-iptables}"
+  case "$bin" in
+    iptables|iptables-legacy|iptables-nft) ;;
+    *)
+      echo "Error: OS_IPTABLES must be iptables, iptables-legacy or iptables-nft (got: $bin)" >&2
+      exit 1
+      ;;
+  esac
+  if ! command -v "$bin" >/dev/null 2>&1; then
+    echo "Error: $bin not found." >&2
+    exit 1
   fi
+  echo "$bin"
 }
 
 detect_external_if() {
@@ -49,6 +59,7 @@ detect_external_if() {
 
 persist_firewall_rules() {
   echo "Persisting firewall rules..."
+  echo "Warning: this persists ALL current iptables rules (incl. Docker/Neutron)."
 
   if ! command -v netfilter-persistent >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive

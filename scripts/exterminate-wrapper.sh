@@ -93,11 +93,11 @@ patch_exterminate_if_needed() {
 
     if [ "$needs_ip_patch" = true ]; then
         sed -i "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" "$patched"
-        print_info "DevStack host IP patched: 10.80.0.100 → $target_ip"
+        print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
     fi
     if [ "$needs_user_patch" = true ]; then
         sed -i "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" "$patched"
-        print_info "DevStack SSH user patched: vpnsetup → $target_user"
+        print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
     fi
 
     echo "$patched"
@@ -179,8 +179,8 @@ ${BLUE}Options:${NC}
 ${BLUE}Environment variables:${NC}
   SSH_KEY_NAME            SSH key filename in ./ssh-keys/ — used for iptables cleanup
   LAB_PREFIX              Default lab prefix
-  CAVE_HOST_IP            DevStack host IP (default: 10.80.0.100)
-  CAVE_HOST_SSH_USER      DevStack SSH user (default: vpnsetup)
+  CAVE_HOST_IP            IP of the OpenStack host for SSH (default: plain IP from OS_AUTH_URL)
+  CAVE_HOST_SSH_USER      SSH user on the OpenStack host (default: vpnsetup)
 
 ${BLUE}Examples:${NC}
   $0 day1
@@ -290,7 +290,7 @@ main() {
         elif [ -n "$ssh_key_path" ]; then
             echo "  Access:      host"
             echo "  SSH Key:     $SSH_KEY_NAME"
-            echo "  iptables:    will be cleaned up on DevStack host"
+            echo "  iptables:    will be cleaned up on the OpenStack host"
         else
             echo "  Access:      host"
             echo "  iptables:    skipped (no SSH_KEY_NAME set)"
