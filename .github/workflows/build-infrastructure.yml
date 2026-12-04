@@ -24,6 +24,7 @@ jobs:
       context: "."
       dockerfile: "Dockerfile"
       platforms: "linux/amd64,linux/arm64"
+      test_script: tests/run-cave.sh
     permissions:
       contents: read
       packages: write

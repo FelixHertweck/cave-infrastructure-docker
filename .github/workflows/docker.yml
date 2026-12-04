@@ -22,6 +22,11 @@ on:
         required: false
         type: string
         default: "linux/amd64,linux/arm64"
+      test_script:
+        description: "Test script run against the amd64 image before pushing, called as <script> <image> (empty: no tests)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -52,10 +57,26 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      # Tests run before anything is pushed; the build below reuses the layers
+      - name: Build amd64 image for tests
+        if: ${{ inputs.test_script != '' }}
+        uses: docker/build-push-action@v7
         with:
-          # Enable docker-container driver for better caching
-          driver-options: |
-            image=moby/buildkit:master
+          platforms: linux/amd64
+          file: ${{ inputs.context }}/${{ inputs.dockerfile }}
+          context: ${{ inputs.context }}
+          load: true
+          push: false
+          tags: ${{ inputs.container_name }}:test
+          cache-from: type=gha
+
+      - name: Run tests
+        if: ${{ inputs.test_script != '' }}
+        env:
+          TEST_SCRIPT: ${{ inputs.test_script }}
+          IMAGE: ${{ inputs.container_name }}:test
+        run: bash "$TEST_SCRIPT" "$IMAGE"
 
       - name: Log into registry ${{ env.REGISTRY }}
         if: ${{ github.event_name != 'pull_request' }}

@@ -5,7 +5,11 @@ on:
     branches: [ "main" ]
     paths:
       - "windows-image-builder/**"
+      - "tests/lib.sh"
+      - "tests/run-windows.sh"
+      - "tests/windows/**"
       - ".github/workflows/build-windows-image-builder.yml"
+      - ".github/workflows/docker.yml"
     tags:
       - "v*.*"
       - "v*.*.*"
@@ -13,7 +17,11 @@ on:
     branches: [ "main" ]
     paths:
       - "windows-image-builder/**"
+      - "tests/lib.sh"
+      - "tests/run-windows.sh"
+      - "tests/windows/**"
       - ".github/workflows/build-windows-image-builder.yml"
+      - ".github/workflows/docker.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +36,7 @@ jobs:
       context: "windows-image-builder"
       dockerfile: "Dockerfile"
       platforms: "linux/amd64"
+      test_script: tests/run-windows.sh
     permissions:
       contents: read
       packages: write
