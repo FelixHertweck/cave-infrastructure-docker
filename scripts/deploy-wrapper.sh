@@ -70,6 +70,36 @@ validate_ssh_key() {
     echo "$ssh_key_path"
 }
 
+# Floating IP range for --floating-ip-range (host mode), set by setup_openstack_toml
+FLOATING_IP_RANGE=""
+
+is_ipv4_cidr() {
+    local cidr="$1" ip prefix o
+    [[ "$cidr" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})/([0-9]{1,2})$ ]] || return 1
+    for o in "${BASH_REMATCH[@]:1:4}"; do
+        [ "$o" -le 255 ] || return 1
+    done
+    [ "${BASH_REMATCH[5]}" -le 32 ]
+}
+
+# Prints "<ip>|<source>" (source: env, auth_url, none)
+resolve_cave_host_ip() {
+    local target_ip="${CAVE_HOST_IP:-}"
+    if [ -n "$target_ip" ]; then
+        echo "$target_ip|env"
+        return
+    fi
+    if [ -n "${OS_AUTH_URL:-}" ]; then
+        local url_host
+        url_host=$(echo "$OS_AUTH_URL" | sed 's|https\?://||' | cut -d: -f1 | cut -d/ -f1)
+        if [[ "$url_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$url_host|auth_url"
+            return
+        fi
+    fi
+    echo "|none"
+}
+
 setup_openstack_toml() {
     local toml_path="/cave/backend/configs/openstack.toml"
     
@@ -106,13 +136,26 @@ setup_openstack_toml() {
     
     # 2. Get the subnet of the public network (for floating IPs)
     local public_subnet_id
-    public_subnet_id=$(openstack subnet list --network "$public_net_id" -f value -c ID | head -n 1)
+    public_subnet_id=$(openstack subnet list --network "$public_net_id" --ip-version 4 -f value -c ID | head -n 1)
     
     if [ -z "$public_subnet_id" ]; then
         print_error "Could not find a subnet for the public network!"
         exit 1
     fi
     print_success "Found public network subnet: $public_subnet_id"
+
+    # Floating IP range: CAVE_FLOATING_IP_RANGE, else the public subnet's CIDR
+    local detected_range
+    detected_range=$(openstack subnet show "$public_subnet_id" -f value -c cidr 2>/dev/null | head -n 1 || true)
+    if [ -n "${CAVE_FLOATING_IP_RANGE:-}" ]; then
+        FLOATING_IP_RANGE="$CAVE_FLOATING_IP_RANGE"
+        print_info "Floating IP range from CAVE_FLOATING_IP_RANGE: $FLOATING_IP_RANGE"
+    elif is_ipv4_cidr "$detected_range"; then
+        FLOATING_IP_RANGE="$detected_range"
+        print_success "Floating IP range (public subnet): $FLOATING_IP_RANGE"
+    else
+        print_info "Floating IP range not detected; using make_it_so.sh default. Set CAVE_FLOATING_IP_RANGE to override."
+    fi
 
     # 3. Write TOML
     cat << EOF > "$toml_path"
@@ -135,14 +178,8 @@ patch_script_if_needed() {
     local original="/cave/backend/make_it_so.sh"
 
     # Resolve target IP: explicit env var takes priority, then auto-detect from OS_AUTH_URL
-    local target_ip="${CAVE_HOST_IP:-}"
-    if [ -z "$target_ip" ] && [ -n "${OS_AUTH_URL:-}" ]; then
-        local url_host
-        url_host=$(echo "$OS_AUTH_URL" | sed 's|https\?://||' | cut -d: -f1 | cut -d/ -f1)
-        if [[ "$url_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            target_ip="$url_host"
-        fi
-    fi
+    local target_ip
+    IFS='|' read -r target_ip _ <<< "$(resolve_cave_host_ip)"
 
     if [ "$access_mode" = "host" ] && [ -z "$target_ip" ]; then
         print_info "CAVE_HOST_IP is not set and OS_AUTH_URL has no plain IP: the deployment will use the built-in default host 10.80.0.100."
@@ -192,17 +229,42 @@ patch_script_if_needed() {
     sed -i "s/^tofu apply$/tofu apply -auto-approve/" "$patched"
     print_info "OpenTofu auto-approve enabled"
 
+    if [ "$access_mode" = "host" ]; then
+        # Public VPN port: match any host address (clients come in on the uplink IP, not the internal one).
+        # Internal rules (free_port) stay bound to DEVSTACK_PRIMARY_IP, so --no-public stays internal.
+        sed -i 's/--dst \${DEVSTACK_PUBLIC_IP_INTERNAL}/-m addrtype --dst-type LOCAL/g' "$patched"
+        if ! grep -q -- '--dst-type LOCAL' "$patched" || grep -q 'PREROUTING .*--dst \${DEVSTACK_PUBLIC_IP_INTERNAL}' "$patched"; then
+            print_info "WARNING: public VPN DNAT rule not patched (backend changed?)"
+        fi
+
+        # WireGuard + public VPN: the deployer connects via the internal endpoint, like prov.ovpn
+        # does for OpenVPN, so no NAT hairpinning via CAVE_PUBLIC_IP is needed.
+        local wg_fix='        elif [[ $VPN_TYPE == "wg" ]]; then
+            sed -i "s/^Endpoint = .*/Endpoint = ${DEVSTACK_PRIMARY_IP}:${free_port}/" "$VPN_OUT_DIR/admins/vpn_cave.conf"'
+        local tmp
+        tmp=$(mktemp)
+        if awk -v snip="$wg_fix" '
+            f && /^[[:space:]]*fi$/ { print snip; f = 0; done = 1 }
+            { print }
+            /admins\/prov\.sh"$/ { f = 1 }
+            END { exit !done }' "$patched" > "$tmp"; then
+            cat "$tmp" > "$patched"
+        else
+            print_info "WARNING: WireGuard deployer endpoint not patched (backend changed?)"
+        fi
+        rm -f "$tmp"
+    fi
     if [ "$needs_ip_patch" = true ]; then
         sed -i "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" "$patched"
-        print_info "DevStack host IP patched: 10.80.0.100 → $target_ip"
+        print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
     fi
     if [ "$needs_user_patch" = true ]; then
         sed -i "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" "$patched"
-        print_info "DevStack SSH user patched: vpnsetup → $target_user"
+        print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
     fi
     if [ "$needs_public_ip_patch" = true ]; then
         sed -i "s|195\.37\.231\.202|$(_escape_sed_repl "$target_public_ip")|g" "$patched"
-        print_info "DevStack public IP patched: 195.37.231.202 → $target_public_ip"
+        print_info "Public VPN IP patched (backend default 195.37.231.202) → $target_public_ip"
     fi
     if [ "$needs_wait_patch" = true ]; then
         sed -i "s/sleep 300/sleep $wait_time/" "$patched"
@@ -313,6 +375,12 @@ ${BLUE}Options:${NC}
                           Set to 0 to skip the wait entirely
   --dry-run               Show what would be executed without running
   --help                  Show this help message
+
+${BLUE}Environment variables (host mode):${NC}
+  CAVE_HOST_IP            IP of the OpenStack host for SSH (default: plain IP from OS_AUTH_URL)
+  CAVE_FLOATING_IP_RANGE  Floating IP network, IPv4 CIDR (default: external subnet)
+  CAVE_HOST_SSH_USER      SSH user on the OpenStack host (default: vpnsetup)
+  CAVE_PUBLIC_IP          Public IP for the public VPN endpoint
 
 ${BLUE}Examples:${NC}
   # Interactive mode - choose config
@@ -514,6 +582,14 @@ main() {
             echo "  Access:        direct (gateway floating IP, no OpenStack host needed)"
         else
             echo "  Access:        host (via the OpenStack host)"
+            local summary_ip summary_src
+            IFS='|' read -r summary_ip summary_src <<< "$(resolve_cave_host_ip)"
+            case "$summary_src" in
+                env)      echo "  Host IP:       $summary_ip" ;;
+                auth_url) echo "  Host IP:       $summary_ip (from OS_AUTH_URL)" ;;
+                *)        echo "  Host IP:       <not set, backend default 10.80.0.100>" ;;
+            esac
+            echo "  Floating IPs:  ${FLOATING_IP_RANGE:-<unknown, backend default 172.24.4.0/24>}"
             if [ "$use_public" = true ]; then
                 echo "  Public VPN:    enabled  →  ${CAVE_PUBLIC_IP:-<CAVE_PUBLIC_IP not set>}:$public_vpn_port"
             else
@@ -611,6 +687,12 @@ main() {
         esac
     done
 
+    # Floating IP range is only used in host mode
+    if [ "$access_mode" = "host" ] && [ -n "$FLOATING_IP_RANGE" ] && ! is_ipv4_cidr "$FLOATING_IP_RANGE"; then
+        print_error "CAVE_FLOATING_IP_RANGE is not an IPv4 CIDR (e.g. 10.20.20.0/24): $FLOATING_IP_RANGE"
+        exit 1
+    fi
+
     # Validate public VPN settings (host mode only)
     if [ "$access_mode" = "host" ] && [ "$use_public" = true ]; then
         if [ -z "${CAVE_PUBLIC_IP:-}" ]; then
@@ -652,6 +734,11 @@ main() {
 
     if [ "$use_wg" = true ]; then
         cmd+=(--wg)
+    fi
+
+    # Floating IP range for the VPN routing rules
+    if [ "$access_mode" = "host" ] && [ -n "$FLOATING_IP_RANGE" ]; then
+        cmd+=(--floating-ip-range "$FLOATING_IP_RANGE")
     fi
 
     if [ "$access_mode" = "host" ] && [ "$use_public" = true ]; then

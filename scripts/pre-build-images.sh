@@ -1,5 +1,3 @@
-
-
 #!/bin/bash
 
 # pre-build-images.sh - Pre-build setup for CAVE Infrastructure

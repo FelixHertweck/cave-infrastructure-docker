@@ -80,13 +80,15 @@ sudo ./scripts/host-init.sh deploy-user   # `vpnsetup` user, only needed for --a
 sudo ./scripts/host-init.sh all           # both
 ```
 
+`host-init.sh` uses plain `iptables` by default. Set `OS_IPTABLES` (for example `iptables-legacy`) to override.
+
 **Windows VMs and UEFI firmware, on the OpenStack host (only if a hypervisor brings its own firmware)**: if Windows VMs boot with a black screen because the hypervisor ships 2M OVMF firmware (seen with MicroStack), replace it with the host's 4M firmware. This is a separate, generic tool in [scripts/ovmf/](scripts/ovmf/README.md):
 ```bash
 sudo ./scripts/ovmf/ovmf-snap.sh microstack      # snap-based hypervisors
 sudo ./scripts/ovmf/ovmf-apply.sh DIR            # any other layout, by hand
 ```
 
-A managed OpenStack needs none of the host-level steps. See `.env.sample` (`OS_*` variables) and [docs/microstack-to-openstack-snap.md](docs/microstack-to-openstack-snap.md) for details.
+A managed OpenStack needs none of the host-level steps. See `.env.sample` for the `OS_*` variables.
 
 ### 5. Build Windows Base Images
 If you need to generate Windows images for your CAVE Infrastructure deployment, refer to the [Windows Image Builder README](./windows-image-builder/README.md) for detailed instructions on preparing ISO files and building Windows images with QEMU.
@@ -163,6 +165,12 @@ docker compose run --rm cave /cave/deploy-wrapper.sh day1 --wg --lab-prefix my-t
 # Managed OpenStack (no access to an OpenStack host): reach the VPN gateway directly
 docker compose run --rm cave /cave/deploy-wrapper.sh day1 --access direct
 ```
+
+In the default host mode, these `.env` variables matter:
+
+- `CAVE_HOST_IP`: IP of the OpenStack host for SSH (default: plain IP from `OS_AUTH_URL`).
+- `CAVE_PUBLIC_IP`: the IP clients connect to. The host's IP if directly reachable; behind NAT the external IP, with UDP `CAVE_PUBLIC_VPN_PORT` (default 51800) forwarded to the host.
+- `CAVE_FLOATING_IP_RANGE`: floating IP network, auto-detected from the external subnet. Set it only to override.
 
 The access mode can also be set permanently with `CAVE_ACCESS_MODE=direct` in `.env`. The default (`host`) reaches the VPN gateway through the OpenStack host and therefore needs the host-level setup from step 4 (`deploy-user`).
 
