@@ -67,8 +67,8 @@ jobs:
           load: true
           push: false
           tags: ${{ inputs.container_name }}:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.container_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.container_name }}
 
       - name: Run tests
         if: ${{ inputs.test_script != '' }}
@@ -107,8 +107,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # BuildKit inline cache for faster subsequent builds
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.container_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.container_name }}
           # Build arguments
           build-args: |
             BUILDKIT_INLINE_CACHE=1
