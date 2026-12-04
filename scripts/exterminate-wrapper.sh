@@ -31,6 +31,17 @@ _escape_sed_repl() {
     printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
+# sed_patch FILE WHAT SED_SCRIPT: sed -i; warns and returns 1 if FILE did not change (backend changed?)
+sed_patch() {
+    local file="$1" what="$2" before
+    before=$(md5sum < "$file")
+    sed -i "$3" "$file"
+    if [ "$(md5sum < "$file")" = "$before" ]; then
+        print_info "WARNING: $what not patched (backend changed?)"
+        return 1
+    fi
+}
+
 resolve_ssh_key() {
     if [ -z "${SSH_KEY_NAME:-}" ]; then
         return 0
@@ -92,12 +103,12 @@ patch_exterminate_if_needed() {
     chmod +x "$patched"
 
     if [ "$needs_ip_patch" = true ]; then
-        sed -i "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" "$patched"
-        print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
+        sed_patch "$patched" "OpenStack host IP" "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" \
+            && print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
     fi
     if [ "$needs_user_patch" = true ]; then
-        sed -i "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" "$patched"
-        print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
+        sed_patch "$patched" "OpenStack host SSH user" "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" \
+            && print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
     fi
 
     echo "$patched"
@@ -361,4 +372,7 @@ main() {
     yes 2>/dev/null | "${cmd[@]}"
 }
 
-main "$@"
+# Run main unless sourced (tests source this file)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

@@ -16,22 +16,8 @@ echo "Starting noVNC on port 8080..."
 # Start websockify for noVNC - QEMU VNC 0 listens on 5900
 websockify --web /usr/share/novnc/ 8080 localhost:5900 &
 
-echo "Patching bootstrap.sh to use VNC instead of SPICE..."
-# Replace SPICE with VNC so we can use noVNC in the browser
-# VNC display :0 corresponds to port 5900
-sed -i 's/-spice port=$SPICE_PORT,addr=127.0.0.1,disable-ticketing=on,image-compression=auto_glz/-vnc 127.0.0.1:0/g' /work/bootstrap.sh
-
-# Swap stdio monitor with a unix socket so we can send QMP/monitor commands with netcat
-echo "Configuring QEMU monitor to use a UNIX socket..."
-sed -i 's/-monitor stdio/-monitor unix:\/work\/qemu-monitor.sock,server,nowait/g' /work/bootstrap.sh
-
-# Debian/Ubuntu's swtpm AppArmor profile denies non-standard paths (e.g. /work); /tmp is permitted.
-echo "Relocating swtpm socket/state to /tmp to avoid AppArmor path confinement..."
-sed -i \
-    -e 's#--ctrl type=unixio,path=./swtpm.sock#--ctrl type=unixio,path=/tmp/swtpm.sock#g' \
-    -e 's#-chardev socket,id=chrtpm0,path=./swtpm.sock#-chardev socket,id=chrtpm0,path=/tmp/swtpm.sock#g' \
-    -e 's#^TPM_DIR=tpm2_${VIRTIO_DRV_FOLDER}#TPM_DIR=/tmp/tpm2_${VIRTIO_DRV_FOLDER}#g' \
-    /work/bootstrap.sh
+echo "Patching bootstrap.sh (VNC instead of SPICE, monitor socket, swtpm paths in /tmp)..."
+/work/patch-bootstrap.sh /work/bootstrap.sh
 
 echo "Symlinking ISO images from /work/iso-images to /work..."
 # Create symbolic links for all ISO files so bootstrap.sh finds them in its working directory

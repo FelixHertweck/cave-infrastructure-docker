@@ -45,9 +45,9 @@ RUN git clone "${CAVE_REPO}" /tmp/cave-images && \
 RUN cp /usr/share/OVMF/OVMF_CODE_4M.ms.fd /work/ && \
     cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd /work/
 
-# Copy wrapper script
-COPY wrapper.sh /work/wrapper.sh
-RUN chmod +x /work/wrapper.sh
+# Copy wrapper scripts
+COPY wrapper.sh patch-bootstrap.sh /work/
+RUN chmod +x /work/wrapper.sh /work/patch-bootstrap.sh
 
 # Expose noVNC port for web terminal
 EXPOSE 8080

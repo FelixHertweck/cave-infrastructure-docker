@@ -231,6 +231,15 @@ export OS_PASSWORD=your-actual-password-here
 **Solution**: 
 Ensure `.env` has `OS_PASSWORD=your-password` or `.openrc` has `export OS_PASSWORD=your-password`.
 
+## Tests
+
+CI runs simple tests against each built image before it is pushed. They need no OpenStack (a stub replaces the `openstack` CLI) and catch broken tools, wrapper patches that no longer match the backend scripts after a `CAVE_REF` bump, and regressions in the wrappers' argument handling. Run them locally against an image:
+
+```bash
+docker build -t cave:test . && bash tests/run-cave.sh cave:test
+docker build -t win:test windows-image-builder && bash tests/run-windows.sh win:test
+```
+
 ## Manually Push to GitHub Container Registry
 
 ```bash

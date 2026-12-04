@@ -1,0 +1,33 @@
+name: Lint
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ShellCheck & Compose
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      # Also covers the host-only scripts, which are not in any image.
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=error
+
+      # Needs no daemon; .env is required by env_file
+      - name: Validate compose files
+        run: |
+          cp .env.sample .env
+          docker compose config -q
+          docker compose -f windows-image-builder/docker-compose.yml config -q

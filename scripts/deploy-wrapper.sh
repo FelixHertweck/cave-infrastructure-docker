@@ -172,6 +172,17 @@ _escape_sed_repl() {
     printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
+# sed_patch FILE WHAT SED_SCRIPT: sed -i; warns and returns 1 if FILE did not change (backend changed?)
+sed_patch() {
+    local file="$1" what="$2" before
+    before=$(md5sum < "$file")
+    sed -i "$3" "$file"
+    if [ "$(md5sum < "$file")" = "$before" ]; then
+        print_info "WARNING: $what not patched (backend changed?)"
+        return 1
+    fi
+}
+
 patch_script_if_needed() {
     local wait_time="${1:-300}"
     local access_mode="${2:-host}"
@@ -226,16 +237,13 @@ patch_script_if_needed() {
     chmod +x "$patched"
 
     # Always patch: skip interactive tofu confirmation
-    sed -i "s/^tofu apply$/tofu apply -auto-approve/" "$patched"
-    print_info "OpenTofu auto-approve enabled"
+    sed_patch "$patched" "OpenTofu auto-approve" "s/^tofu apply$/tofu apply -auto-approve/" \
+        && print_info "OpenTofu auto-approve enabled"
 
     if [ "$access_mode" = "host" ]; then
         # Public VPN port: match any host address (clients come in on the uplink IP, not the internal one).
         # Internal rules (free_port) stay bound to DEVSTACK_PRIMARY_IP, so --no-public stays internal.
-        sed -i 's/--dst \${DEVSTACK_PUBLIC_IP_INTERNAL}/-m addrtype --dst-type LOCAL/g' "$patched"
-        if ! grep -q -- '--dst-type LOCAL' "$patched" || grep -q 'PREROUTING .*--dst \${DEVSTACK_PUBLIC_IP_INTERNAL}' "$patched"; then
-            print_info "WARNING: public VPN DNAT rule not patched (backend changed?)"
-        fi
+        sed_patch "$patched" "public VPN DNAT rule" 's/--dst \${DEVSTACK_PUBLIC_IP_INTERNAL}/-m addrtype --dst-type LOCAL/g' || true
 
         # WireGuard + public VPN: the deployer connects via the internal endpoint, like prov.ovpn
         # does for OpenVPN, so no NAT hairpinning via CAVE_PUBLIC_IP is needed.
@@ -255,20 +263,20 @@ patch_script_if_needed() {
         rm -f "$tmp"
     fi
     if [ "$needs_ip_patch" = true ]; then
-        sed -i "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" "$patched"
-        print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
+        sed_patch "$patched" "OpenStack host IP" "s|10\.80\.0\.100|$(_escape_sed_repl "$target_ip")|g" \
+            && print_info "OpenStack host IP patched (backend default 10.80.0.100) → $target_ip"
     fi
     if [ "$needs_user_patch" = true ]; then
-        sed -i "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" "$patched"
-        print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
+        sed_patch "$patched" "OpenStack host SSH user" "s|declare DEVSTACK_SSH_USER=\"vpnsetup\"|declare DEVSTACK_SSH_USER=\"$(_escape_sed_repl "$target_user")\"|" \
+            && print_info "OpenStack host SSH user patched (backend default vpnsetup) → $target_user"
     fi
     if [ "$needs_public_ip_patch" = true ]; then
-        sed -i "s|195\.37\.231\.202|$(_escape_sed_repl "$target_public_ip")|g" "$patched"
-        print_info "Public VPN IP patched (backend default 195.37.231.202) → $target_public_ip"
+        sed_patch "$patched" "public VPN IP" "s|195\.37\.231\.202|$(_escape_sed_repl "$target_public_ip")|g" \
+            && print_info "Public VPN IP patched (backend default 195.37.231.202) → $target_public_ip"
     fi
     if [ "$needs_wait_patch" = true ]; then
-        sed -i "s/sleep 300/sleep $wait_time/" "$patched"
-        print_info "Wait time patched: 300s → ${wait_time}s"
+        sed_patch "$patched" "wait time" "s/sleep 300/sleep $wait_time/" \
+            && print_info "Wait time patched: 300s → ${wait_time}s"
     fi
 
     echo "$patched"
@@ -765,5 +773,7 @@ main() {
     print_connection_info "$lab_prefix" "$use_wg" "$access_mode"
 }
 
-# Run main function
-main "$@"
+# Run main unless sourced (tests source this file)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
