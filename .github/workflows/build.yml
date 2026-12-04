@@ -1,0 +1,103 @@
+name: Build Containers
+
+on:
+  push:
+    branches: [ "main" ]
+    tags:
+      - "v*.*"
+      - "v*.*.*"
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    # Tags and manual runs build everything
+    if: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
+    runs-on: "ubuntu-26.04"
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    # Filter failed (e.g. unknown base commit): build everything
+    outputs:
+      main: ${{ steps.filter.outcome != 'success' || steps.filter.outputs.main == 'true' }}
+      windows: ${{ steps.filter.outcome != 'success' || steps.filter.outputs.windows == 'true' }}
+
+    steps:
+      # Needed for push events, PRs use the API
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Filter changed files
+        id: filter
+        continue-on-error: true
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            main:
+              - "!**/*.md"
+            windows:
+              - "windows-image-builder/**"
+              - "tests/lib.sh"
+              - "tests/run-windows.sh"
+              - "tests/windows/**"
+              - ".github/workflows/build.yml"
+              - ".github/workflows/docker.yml"
+
+  # changes skipped (tag, manual run): build anyway
+  build-main:
+    name: Build Main Container
+    needs: changes
+    if: ${{ !failure() && !cancelled() && (needs.changes.outputs.main == 'true' || needs.changes.result == 'skipped') }}
+    uses: ./.github/workflows/docker.yml
+    with:
+      container_name: cave-infrastructure-docker
+      context: "."
+      dockerfile: "Dockerfile"
+      platforms: "linux/amd64"
+      test_script: tests/run-cave.sh
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+  build-windows:
+    name: Build Windows Image Builder
+    needs: changes
+    if: ${{ !failure() && !cancelled() && (needs.changes.outputs.windows == 'true' || needs.changes.result == 'skipped') }}
+    uses: ./.github/workflows/docker.yml
+    with:
+      container_name: cave-windows-image-builder
+      context: "windows-image-builder"
+      dockerfile: "Dockerfile"
+      platforms: "linux/amd64"
+      test_script: tests/run-windows.sh
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+  # Single required check: passes when every build passed or was skipped
+  result:
+    name: Build result
+    if: ${{ always() }}
+    needs: [ changes, build-main, build-windows ]
+    runs-on: "ubuntu-26.04"
+    timeout-minutes: 5
+
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            [[ "$r" == "success" || "$r" == "skipped" ]] || exit 1
+          done
