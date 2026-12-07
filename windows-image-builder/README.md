@@ -71,9 +71,12 @@ The script will automatically start the container, boot QEMU, simulate the neces
 
 Because the automation relies on fixed delays (e.g., waiting 60 seconds for WinPE to boot), it might fail if your host machine is exceptionally slow or if the Windows ISO behaves differently than expected.
 
+**Boot screen ends in `Start PXE over IPv4` (`BdsDxe: failed to start ... DVD-ROM ... Time out`):** the "Press any key to boot from CD or DVD" prompt was missed because the VM reached it after the automatic key presses. Raise the window and start again: `BOOT_KEY_DELAY=20 BOOT_KEY_ATTEMPTS=60 docker compose up` (wait seconds before the first key, number of presses, one per second). To recover a running VM without rebuilding, reset it and press a key in noVNC when the prompt shows:
+`docker exec cave-windows-builder sh -c 'echo system_reset | nc -w 1 -U /work/qemu-monitor.sock'`
+
 If the setup seems stuck or the final image is not being generated, you can always intervene manually:
 
-1. Open your web browser and go to: **[http://localhost:8080/vnc.html](http://localhost:8080/vnc.html)**
+1. Open your web browser and go to: **[http://localhost:8081/vnc.html](http://localhost:8081/vnc.html)**. The host port is 8081 (8080 is taken by Kolla); change it with `NOVNC_PORT=<port> docker compose up`. On a remote host use a tunnel: `ssh -L 8081:localhost:8081 <user>@<host>`.
 2. Click **Connect**.
 3. You will see the live screen of the QEMU VM. 
 4. If the automation missed a prompt (e.g., the language selection or the product key screen), you can simply use your mouse and keyboard inside the browser to click "Next", "I don't have a product key", or select the OS edition.
