@@ -41,20 +41,22 @@ done
 
 # Wait for QEMU and the VM to actually reach the CD-ROM boot prompt. 
 # Depending on the system, this can take a few seconds. 
-echo "Waiting 5 seconds for the VM to start and show the 'Press any key to boot from CD or DVD...' prompt..."
-sleep 5
+BOOT_KEY_DELAY="${BOOT_KEY_DELAY:-5}"
+BOOT_KEY_ATTEMPTS="${BOOT_KEY_ATTEMPTS:-30}"
+echo "Waiting ${BOOT_KEY_DELAY} seconds for the VM to start and show the 'Press any key to boot from CD or DVD...' prompt..."
+sleep "$BOOT_KEY_DELAY"
 
 echo "Sending automated 'Enter' keypresses to QEMU via monitor to kickstart the installation..."
-# Send 'sendkey ret' a few times to ensure we hit the time window
-for i in {1..7}; do
-    echo "Pressing Enter (Attempt $i/7)..."
+# One 'sendkey ret' per second: the prompt only shows for a few seconds, at a host-dependent time
+for i in $(seq 1 "$BOOT_KEY_ATTEMPTS"); do
+    echo "Pressing Enter (Attempt $i/$BOOT_KEY_ATTEMPTS)..."
     echo "sendkey ret" | nc -w 1 -U /work/qemu-monitor.sock || true
     sleep 1
 done
 
 echo "Automated keypress sequence complete for CD boot."
 
-echo "You can monitor the progress via the noVNC interface at http://localhost:8080/vnc.html"
+echo "You can monitor the progress via the noVNC interface at http://localhost:${NOVNC_PORT:-8080}/vnc.html"
 
 # Wait for the QEMU process to finish its installation and shut down
 wait $BOOTSTRAP_PID
