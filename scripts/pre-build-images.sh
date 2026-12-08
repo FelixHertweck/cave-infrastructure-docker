@@ -70,33 +70,77 @@ check_openstack_auth() {
         exit 1
     fi
 
+    PROJECT_ID=$(openstack token issue -f value -c project_id) \
+        || { print_error "Cannot determine the current project ID."; exit 1; }
+    if [ -z "$PROJECT_ID" ]; then
+        print_error "Current OpenStack token is not scoped to a project (empty project_id)."
+        exit 1
+    fi
+
     print_success "OpenStack authentication successful"
 }
 
 # ── Security Groups ──────────────────────────
 
+# project_sg_id NAME: ID of security group NAME in the current project.
+# Lookup by ID, not name: an admin sees the groups of all projects, so "default" is ambiguous.
+project_sg_id() {
+    local raw ids count
+    if ! raw=$(openstack security group list --project "$PROJECT_ID" -f value -c ID -c Name); then
+        print_error "Failed to list security groups for project $PROJECT_ID"
+        return 1
+    fi
+    ids=$(printf '%s\n' "$raw" \
+        | SG_NAME="$1" awk '{ i = index($0, " "); if (i > 0 && substr($0, i + 1) == ENVIRON["SG_NAME"]) print substr($0, 1, i - 1) }')
+    count=$(printf '%s' "$ids" | grep -c . || true)
+    if [ "$count" -gt 1 ]; then
+        print_error "More than one security group '$1' in project $PROJECT_ID"
+        return 1
+    fi
+    printf '%s' "$ids"
+}
+
+# ensure_rule SG_ID RULE_ARGS...: create an ingress rule; an existing identical rule is fine
+ensure_rule() {
+    local sg=$1 out
+    shift
+    if out=$(openstack security group rule create --ingress "$@" "$sg" 2>&1); then
+        print_success "Rule added: $*"
+    elif grep -qi "already exists" <<< "$out"; then
+        print_success "Rule exists: $*"
+    else
+        print_error "Failed to add rule ($*) to security group $sg: $out"
+        return 1
+    fi
+}
+
 setup_security_group_rules() {
     print_info "Ensuring required security groups exist..."
 
-    # Create 'open' security group if it doesn't exist
-    if ! openstack security group show open >/dev/null 2>&1; then
+    local open_id default_id
+    open_id=$(project_sg_id open) || exit 1
+    if [ -z "$open_id" ]; then
         print_info "Creating 'open' security group..."
-        openstack security group create open >/dev/null 2>&1 \
-            || print_error "Failed to create 'open' security group"
+        open_id=$(openstack security group create open -f value -c id) \
+            || { print_error "Failed to create 'open' security group"; exit 1; }
     else
         print_success "Security group 'open' already exists"
     fi
 
-    # Ensure 'open' security group allows all traffic
-    print_info "Configuring 'open' security group rules..."
-    openstack security group rule create --protocol icmp  --ingress open >/dev/null 2>&1 || true
-    openstack security group rule create --protocol tcp   --dst-port 1:65535 --ingress open >/dev/null 2>&1 || true
-    openstack security group rule create --protocol udp   --dst-port 1:65535 --ingress open >/dev/null 2>&1 || true
+    default_id=$(project_sg_id default) || exit 1
+    if [ -z "$default_id" ]; then
+        print_error "No 'default' security group in project $PROJECT_ID"
+        exit 1
+    fi
 
-    # Ensure 'default' security group allows SSH and ICMP
+    print_info "Configuring 'open' security group rules (all traffic)..."
+    ensure_rule "$open_id" --protocol icmp || exit 1
+    ensure_rule "$open_id" --protocol tcp --dst-port 1:65535 || exit 1
+    ensure_rule "$open_id" --protocol udp --dst-port 1:65535 || exit 1
+
     print_info "Ensuring 'default' security group allows SSH and ICMP..."
-    openstack security group rule create --protocol icmp --ingress default >/dev/null 2>&1 || true
-    openstack security group rule create --protocol tcp  --dst-port 22:22 --ingress default >/dev/null 2>&1 || true
+    ensure_rule "$default_id" --protocol icmp || exit 1
+    ensure_rule "$default_id" --protocol tcp --dst-port 22:22 || exit 1
 
     print_success "Security group rules configured"
 }
@@ -183,10 +227,25 @@ upload_image() {
     print_info "Disk format  : $DISK_FORMAT"
     print_info "Image size   : $(du -h "$IMAGE_PATH" | cut -f1)"
 
-    # Check if image already exists
+    # Check if image already exists in the current project (lookup by ID so admin doesn't hit ambiguity)
     print_info "Checking if image '$IMAGE_NAME' already exists in OpenStack..."
-    if openstack image show "$IMAGE_NAME" &>/dev/null; then
-        print_warning "An image named '$IMAGE_NAME' already exists!"
+    local raw_images existing_image_ids foreign_image_ids
+    if ! raw_images=$(openstack image list --name "$IMAGE_NAME" --long -f value -c ID -c Project); then
+        print_error "Failed to list OpenStack images"
+        exit 1
+    fi
+    existing_image_ids=$(printf '%s\n' "$raw_images" \
+        | awk -v p="$PROJECT_ID" '$2 == p {print $1}')
+    foreign_image_ids=$(printf '%s\n' "$raw_images" \
+        | awk -v p="$PROJECT_ID" 'NF && $2 != p {print $1}')
+
+    # Same name in another visible project: lookups by name (packer source_image_name) become ambiguous
+    if [ -n "$foreign_image_ids" ]; then
+        print_warning "Image name '$IMAGE_NAME' is also used by other projects (IDs: ${foreign_image_ids//$'\n'/ }). Lookups by name may be ambiguous."
+    fi
+
+    if [ -n "$existing_image_ids" ]; then
+        print_warning "An image named '$IMAGE_NAME' already exists in project $PROJECT_ID!"
         read -p "Overwrite it? (y/N): " -n 1 -r
         echo
         if [[ ! $REPLY =~ ^[Yy]$ ]]; then
@@ -194,7 +253,11 @@ upload_image() {
             return
         fi
         print_info "Deleting existing image..."
-        openstack image delete "$IMAGE_NAME"
+        local img_id
+        while IFS= read -r img_id; do
+            [ -n "$img_id" ] || continue
+            openstack image delete "$img_id"
+        done <<< "$existing_image_ids"
         print_success "Existing image deleted"
     fi
 
