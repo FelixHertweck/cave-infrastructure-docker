@@ -31,28 +31,15 @@ Hint: You can find links to the windows eval images [here](https://github.com/ma
    | `server2025` | `install_server.iso` | Windows Server 2025 installation media |
    | `server` / `server2022` | `install_server2022.iso` | Windows Server 2022 installation media |
 
-### Windows Server 2025 Image Selection
+### Installed Edition
 
-For `server2025` variant, you can specify which Windows Server edition to install using the `--image-index` flag:
+Each variant installs a fixed edition from the ISO's `install.wim` (set in `bootstrap.sh` of cave-images), so setup does not stop at the "Select Image" prompt:
 
-```bash
-# Default: Datacenter Evaluation Desktop Experience (Index 4)
-./bootstrap.sh --variant server2025 --new-disk
-
-# Custom: Standard Evaluation Core (Index 1)
-./bootstrap.sh --variant server2025 --image-index 1 --new-disk
-```
-
-Available Windows Server 2025 indices:
-
-| Index | Edition |
-|-------|---------|
-| 1 | Standard Evaluation (Core) |
-| 2 | Standard Evaluation (Desktop) |
-| 3 | Datacenter Evaluation (Core) |
-| 4 | Datacenter Evaluation (Desktop) *(default)* |
-
-The setup wizard will automatically select the specified image and won't stop at the "Select Image" prompt.
+| VARIANT | Edition |
+| --- | --- |
+| `client` | Index 1 of the ISO (which edition depends on the ISO; check with `wiminfo`) |
+| `server2025` | Datacenter Evaluation, Desktop Experience (index 4) |
+| `server` / `server2022` | Standard Evaluation, **Core** (index 1): no desktop, after the build's reboot it logs in to the SConfig menu (see Troubleshooting) |
 
 3. Start the build process:
    ```bash
@@ -73,6 +60,8 @@ Because the automation relies on fixed delays (e.g., waiting 60 seconds for WinP
 
 **Boot screen ends in `Start PXE over IPv4` (`BdsDxe: failed to start ... DVD-ROM ... Time out`):** the "Press any key to boot from CD or DVD" prompt was missed because the VM reached it after the automatic key presses. Raise the window and start again: `BOOT_KEY_DELAY=20 BOOT_KEY_ATTEMPTS=60 docker compose up` (wait seconds before the first key, number of presses, one per second). To recover a running VM without rebuilding, reset it and press a key in noVNC when the prompt shows:
 `docker exec cave-windows-builder sh -c 'echo system_reset | nc -w 1 -U /work/qemu-monitor.sock'`
+
+**Build ends in the SConfig menu or on a desktop after a reboot:** expected. After installation a PowerShell window (`bootstrap.ps1`) configures the VM and reboots; after that reboot the scheduled task `cave generalize` runs sysprep invisibly as SYSTEM, while auto-logon shows SConfig (Core) or the desktop. After a few minutes the VM powers off and the image is copied to `output/`. If it stays up for more than ~30 minutes, sysprep failed or hung: in SConfig choose `15` (PowerShell) and read `Get-Content C:\cave-generalize.log` and `C:\Windows\System32\Sysprep\Panther\setuperr.log`.
 
 If the setup seems stuck or the final image is not being generated, you can always intervene manually:
 
