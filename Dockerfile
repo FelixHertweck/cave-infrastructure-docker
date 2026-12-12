@@ -6,7 +6,7 @@ FROM python:3.15.2-slim-bookworm AS builder
 
 # Forked repository
 ARG CAVE_REPO=https://gitlab.opencode.de/oc000142689289/cave-infrastructure.git
-ARG CAVE_REF=f8913fc53fc4456bdaee47f5a380f8e058295d64
+ARG CAVE_REF=dc8f05711831734f59b18468c19375d9e2ef35bc
 
 # Install build dependencies only in builder stage
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
