@@ -1,23 +1,21 @@
 #!/usr/bin/env bash
-# In the container: deploy-checks.sh against stub ssh, openstack and uv commands.
+# In the container: deploy-checks.sh against stub ssh and openstack commands and a stub WinRM library.
 set -uo pipefail
 . /tests/lib.sh
 
 CHECKS=/cave/deploy-checks.sh
 STUB=$(mktemp -d)
-export STUB CHECK_INTERVAL=0 GATEWAY_TIMEOUT=0 WINDOWS_TIMEOUT=30
+export STUB CHECK_INTERVAL=0 GATEWAY_TIMEOUT=0
 
-# ssh and uv fail as often as $STUB/<name>.fails says; every call is logged
-for cmd in ssh uv; do
-    cat > "$STUB/$cmd" <<EOF
+# ssh fails as often as $STUB/ssh.fails says; every call is logged
+cat > "$STUB/ssh" <<'EOF'
 #!/bin/bash
-echo "$cmd \$*" >> "\$STUB/log"
-n=\$(cat "\$STUB/$cmd.fails")
-[ "\$n" -eq 0 ] && exit 0
-echo \$((n - 1)) > "\$STUB/$cmd.fails"
+echo "ssh $*" >> "$STUB/log"
+n=$(cat "$STUB/ssh.fails")
+[ "$n" -eq 0 ] && exit 0
+echo $((n - 1)) > "$STUB/ssh.fails"
 exit 1
 EOF
-done
 cat > "$STUB/openstack" <<'EOF'
 #!/bin/bash
 echo "openstack $*" >> "$STUB/log"
@@ -25,9 +23,9 @@ EOF
 chmod +x "$STUB"/*
 OLD_PATH=$PATH
 
-# run FAILURES CMD...: the first FAILURES calls of ssh/uv fail; sets RC and LOG
+# run FAILURES CMD...: the first FAILURES calls of ssh fail; sets RC and LOG
 run() {
-    echo "$1" | tee "$STUB/ssh.fails" > "$STUB/uv.fails"
+    echo "$1" > "$STUB/ssh.fails"
     : > "$STUB/log"
     shift
     PATH="$STUB:$OLD_PATH" "$@" >/dev/null 2>&1
@@ -49,19 +47,62 @@ check "still unreachable: fails" test "$RC" -ne 0
 check "reboots only once" test "$(grep -c openstack <<<"$LOG")" -eq 1
 
 section "windows"
-run 0 "$CHECKS" windows inventory.ini
-check "ready: succeeds" test "$RC" -eq 0
-check "ready: one run" test "$(wc -l <<<"$LOG")" -eq 1
-run 2 "$CHECKS" windows inventory.ini
-check "host reboots during the check: repeated" test "$RC" -eq 0
-check "three runs" test "$(wc -l <<<"$LOG")" -eq 3
-WINDOWS_TIMEOUT=0 run 99 "$CHECKS" windows inventory.ini
-check "never ready: fails" test "$RC" -ne 0
-
-section "windows-ready.yml"
-printf '[windows]\n' > "$STUB/inventory.ini"
+# Stub WinRM: each host answers with its comma-separated ansible_password entries, the last one forever
+mkdir -p "$STUB/py/winrm"
+cat > "$STUB/py/winrm/exceptions.py" <<'EOF'
+class InvalidCredentialsError(Exception):
+    pass
+class WinRMOperationTimeoutError(Exception):
+    pass
+EOF
+cat > "$STUB/py/winrm/__init__.py" <<'EOF'
+from types import SimpleNamespace
+from .exceptions import InvalidCredentialsError
+calls = {}
+class Session:
+    def __init__(self, url, auth, **kwargs):
+        self.url, self.answers = url, auth[1].split(",")
+    def run_ps(self, script):
+        assert "cloudbase-init" in script
+        n = calls[self.url] = calls.get(self.url, -1) + 1
+        answer = self.answers[min(n, len(self.answers) - 1)]
+        if answer == "down":
+            raise ConnectionError
+        if answer == "denied":
+            raise InvalidCredentialsError
+        return SimpleNamespace(std_out=answer.encode())
+EOF
 cd /cave/backend || exit 1
-check "valid playbook" uv run ansible-playbook -i "$STUB/inventory.ini" --syntax-check /cave/windows-ready.yml
-check "no Windows hosts: succeeds" uv run ansible-playbook -i "$STUB/inventory.ini" /cave/windows-ready.yml
+# windows TIMEOUT ANSWERS...: one host per ANSWERS; sets RC and OUT
+windows() {
+    local timeout=$1 i=0 answers
+    shift
+    printf '[windows:vars]\nansible_port=5985\n[windows]\n[windows:children]\nlab\n[lab]\n' > "$STUB/inventory.ini"
+    for answers in "$@"; do
+        i=$((i + 1))
+        echo "192.0.2.$i ansible_user=admin ansible_password='$answers'" >> "$STUB/inventory.ini"
+    done
+    OUT=$(PYTHONPATH="$STUB/py" CHECK_INTERVAL=0.1 LOGIN_INTERVAL=0.1 WINDOWS_TIMEOUT=$timeout \
+        timeout 60 "$CHECKS" windows "$STUB/inventory.ini" 2>&1)
+    RC=$?
+}
+windows 30 READY "down,WAIT: reboot pending,down,READY"
+check "all ready: succeeds" test "$RC" -eq 0
+check "counts the ready hosts" contains "$OUT" "(2/2)"
+check "first boot reported" contains "$OUT" "booting"
+check "reason reported" contains "$OUT" "reboot pending"
+check "reboot reported" contains "$OUT" "rebooting"
+check "no error for a reboot" not contains "$OUT" "ERROR"
+windows 30 "denied,READY"
+check "single rejected login: succeeds" test "$RC" -eq 0
+windows 30 READY denied
+check "login always rejected: fails" test "$RC" -eq 1
+check "names the host and reason" contains "$OUT" "192.0.2.2       login as admin rejected"
+windows 2 READY "WAIT: Windows setup"
+check "never ready: fails" test "$RC" -eq 1
+check "names the last state" contains "$OUT" "192.0.2.2       Windows setup"
+windows 30
+check "no Windows hosts: succeeds" test "$RC" -eq 0
+check "real WinRM library available" uv run python -c "import winrm"
 
 finish

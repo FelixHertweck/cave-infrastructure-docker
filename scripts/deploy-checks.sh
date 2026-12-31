@@ -6,7 +6,6 @@ set -uo pipefail
 
 CHECK_INTERVAL="${CHECK_INTERVAL:-10}"
 GATEWAY_TIMEOUT="${GATEWAY_TIMEOUT:-240}"
-WINDOWS_TIMEOUT="${WINDOWS_TIMEOUT:-2700}"
 
 # wait_for_ssh IP TIMEOUT SSH_OPTION...
 wait_for_ssh() {
@@ -35,23 +34,8 @@ check_gateway() {
     echo "VPN gateway is reachable"
 }
 
-# A host rebooting mid-check fails the playbook run, so repeat it until every host passes.
-check_windows() {
-    local inventory="$1" end=$((SECONDS + WINDOWS_TIMEOUT)) playbook
-    playbook="$(dirname "$(realpath "$0")")/windows-ready.yml"
-    echo "Waiting for the Windows hosts to finish their first boot..."
-    until ANSIBLE_CONFIG=ansible.cfg uv run ansible-playbook -i "$inventory" --forks 20 "$playbook"; do
-        if [ "$SECONDS" -ge "$end" ]; then
-            echo "ERROR: Windows hosts not ready after ${WINDOWS_TIMEOUT}s, see the failed hosts above" >&2
-            return 1
-        fi
-        echo "Not all Windows hosts are ready (rebooting?), checking again"
-        sleep "$CHECK_INTERVAL"
-    done
-}
-
 case "${1:-}" in
     gateway) shift; check_gateway "$@" ;;
-    windows) shift; check_windows "$@" ;;
+    windows) shift; exec uv run python "$(dirname "$(realpath "$0")")/windows-ready.py" "$@" ;;
     *) echo "usage: $0 gateway|windows ..." >&2; exit 2 ;;
 esac
