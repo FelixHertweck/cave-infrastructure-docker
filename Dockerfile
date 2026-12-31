@@ -97,7 +97,7 @@ RUN useradd -m -u 1000 cave
 
 # Copy scripts and application
 COPY --chown=cave:cave scripts/entrypoint.sh /entrypoint.sh
-COPY --chown=cave:cave scripts/*.sh /cave/
+COPY --chown=cave:cave scripts/*.sh scripts/*.yml /cave/
 COPY --from=builder --chown=cave:cave /opt/venv /opt/venv
 COPY --from=builder --chown=cave:cave /tmp/cave /cave
 

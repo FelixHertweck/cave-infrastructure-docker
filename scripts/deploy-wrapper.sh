@@ -240,6 +240,13 @@ patch_script_if_needed() {
     sed_patch "$patched" "OpenTofu auto-approve" "s/^tofu apply$/tofu apply -auto-approve/" \
         && print_info "OpenTofu auto-approve enabled"
 
+    # A fixed wait is not enough: check that the gateway and the Windows hosts are really ready
+    sed_patch "$patched" "VPN gateway check" '/^if \[\[ \$SKIP_VPN == "false" \]\]; then$/a\
+    /cave/deploy-checks.sh gateway "$GATEWAY" "$(jq -r .vpn_instance_info.value.name "$JSON")" "${GATEWAY_SSH_OPTS[@]}"' || true
+    sed_patch "$patched" "Windows readiness check" '/^if \[\[ ! -f "\$BACKEND_OUT_DIR\/skip_image_playbooks" \]\]; then$/i\
+/cave/deploy-checks.sh windows inventory.ini\
+' || true
+
     if [ "$access_mode" = "host" ]; then
         # Public VPN port: match any host address (clients come in on the uplink IP, not the internal one).
         # Internal rules (free_port) stay bound to DEVSTACK_PRIMARY_IP, so --no-public stays internal.

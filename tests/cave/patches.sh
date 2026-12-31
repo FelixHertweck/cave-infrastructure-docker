@@ -25,6 +25,12 @@ section "make_it_so.sh"
 p=$(patch_script_if_needed 0 host 2>/tmp/err)
 patched "host mode" "$p" /tmp/err
 check "host mode: no 10.80.0.100 left" not grep -nF 10.80.0.100 "$p"
+# line PATTERN: number of the first matching line
+line() { grep -nE -m1 -- "$1" "$p" | cut -d: -f1; }
+check "gateway check before the first use of the gateway" \
+    test "$(line 'deploy-checks.sh gateway')" -lt "$(line 'scp .*GATEWAY_SSH_OPTS')"
+check "Windows check after the inventory" test "$(line 'deploy-checks.sh windows')" -gt "$(line 'cat .*inventory.ini')"
+check "Windows check before the playbooks" test "$(line 'deploy-checks.sh windows')" -lt "$(line 'ansible-playbook -i')"
 rm -f "$p"
 p=$(patch_script_if_needed 300 direct 2>/tmp/err)
 patched "direct mode" "$p" /tmp/err
