@@ -4,6 +4,9 @@
 
 set -e
 
+# The first SSH connection to an idle VM can time out; Ansible gives up after one attempt by default
+export ANSIBLE_SSH_RETRIES="${ANSIBLE_SSH_RETRIES:-5}"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -239,6 +242,13 @@ patch_script_if_needed() {
     # Always patch: skip interactive tofu confirmation
     sed_patch "$patched" "OpenTofu auto-approve" "s/^tofu apply$/tofu apply -auto-approve/" \
         && print_info "OpenTofu auto-approve enabled"
+
+    # A fixed wait is not enough: check that the gateway and the Windows hosts are really ready
+    sed_patch "$patched" "VPN gateway check" '/^if \[\[ \$SKIP_VPN == "false" \]\]; then$/a\
+    /cave/deploy-checks.sh gateway "$GATEWAY" "$(jq -r .vpn_instance_info.value.name "$JSON")" "${GATEWAY_SSH_OPTS[@]}"' || true
+    sed_patch "$patched" "Windows readiness check" '/^if \[\[ ! -f "\$BACKEND_OUT_DIR\/skip_image_playbooks" \]\]; then$/i\
+/cave/deploy-checks.sh windows inventory.ini\
+' || true
 
     if [ "$access_mode" = "host" ]; then
         # Public VPN port: match any host address (clients come in on the uplink IP, not the internal one).

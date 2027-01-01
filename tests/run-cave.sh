@@ -16,7 +16,7 @@ check "drops to uid 1000" test "$uid" = 1000
 check "menu quits on Q" sh -c "echo Q | docker run --rm -i -e OS_PASSWORD=x '$IMAGE'"
 
 # The remaining tests run inside the container, as the cave user
-for t in smoke patches dry-run; do
+for t in smoke patches checks dry-run; do
     if ! docker run --rm -e OS_PASSWORD=x -v "$DIR:/tests:ro" "$IMAGE" bash "/tests/cave/$t.sh"; then
         FAILED=$((FAILED + 1))
     fi

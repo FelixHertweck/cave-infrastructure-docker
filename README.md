@@ -170,6 +170,8 @@ The wrapper will:
 - Let you choose an available configuration file (`/backend/configs/`)
 - Automatically detect the associated user configuration file
 - Support deploying with WireGuard or OpenVPN
+- Check that the VPN gateway is reachable (and reboot it once if not)
+- Wait until all Windows hosts have finished their first boot, including the cloudbase-init reboot
 
 Alternatively, you can skip the interactive menu and deploy directly:
 ```bash
