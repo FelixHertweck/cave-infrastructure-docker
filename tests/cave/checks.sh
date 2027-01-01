@@ -105,4 +105,23 @@ windows 30
 check "no Windows hosts: succeeds" test "$RC" -eq 0
 check "real WinRM library available" uv run python -c "import winrm"
 
+section "Ansible SSH retries"
+# Stub ssh: the first connection times out, like an idle VM does
+cat > "$STUB/flaky-ssh" <<'EOF'
+#!/bin/bash
+echo x >> "$STUB/flaky"
+[ "$(wc -l < "$STUB/flaky")" -gt 1 ] && { echo ok; exit 0; }
+echo "Connection timed out during banner exchange" >&2
+exit 255
+EOF
+chmod +x "$STUB/flaky-ssh"
+# flaky_raw: run a command on a host behind the stub
+flaky_raw() {
+    rm -f "$STUB/flaky"
+    uv run ansible all -i "192.0.2.1," -m raw -a true -e "ansible_ssh_executable=$STUB/flaky-ssh" >/dev/null 2>&1
+}
+check "without retries: first timeout is fatal" not flaky_raw
+eval "$(grep '^export ANSIBLE_SSH_RETRIES=' /cave/deploy-wrapper.sh)"
+check "with the wrapper's setting: retried" flaky_raw
+
 finish

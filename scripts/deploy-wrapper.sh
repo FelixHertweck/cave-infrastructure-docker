@@ -4,6 +4,9 @@
 
 set -e
 
+# The first SSH connection to an idle VM can time out; Ansible gives up after one attempt by default
+export ANSIBLE_SSH_RETRIES="${ANSIBLE_SSH_RETRIES:-5}"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
